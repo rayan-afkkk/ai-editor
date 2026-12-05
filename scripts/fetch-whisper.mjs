@@ -66,6 +66,23 @@ async function latestVersion() {
   }
 }
 
+/** Windows 10+ ships bsdtar (System32\\tar.exe), which reads zip files. PowerShell is the fallback. */
+function extractZip(zip, out) {
+  mkdirSync(out, { recursive: true })
+  const sysTar = join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'tar.exe')
+  const tar = spawnSync(existsSync(sysTar) ? sysTar : 'tar', ['-xf', zip, '-C', out], { stdio: 'inherit' })
+  if (tar.status === 0) return
+  // Clear PSModulePath so Windows PowerShell 5.1 doesn't load PowerShell 7's Archive module.
+  const env = { ...process.env }
+  delete env.PSModulePath
+  const ps = spawnSync(
+    'powershell.exe',
+    ['-NoProfile', '-NonInteractive', '-Command', `$ErrorActionPreference='Stop'; Expand-Archive -LiteralPath '${zip}' -DestinationPath '${out}' -Force`],
+    { stdio: 'inherit', env }
+  )
+  if (ps.status !== 0) throw new Error('Could not extract the zip')
+}
+
 async function windows() {
   const arch = process.arch === 'arm64' ? 'arm64' : 'x64'
   if (arch !== 'x64') throw new Error('Only x64 Windows builds are published by whisper.cpp')
@@ -84,12 +101,7 @@ async function windows() {
       const zip = join(work, 'whisper.zip')
       writeFileSync(zip, Buffer.from(await res.arrayBuffer()))
       const out = join(work, 'x')
-      const r = spawnSync(
-        'powershell.exe',
-        ['-NoProfile', '-Command', `Expand-Archive -LiteralPath '${zip}' -DestinationPath '${out}' -Force`],
-        { stdio: 'inherit' }
-      )
-      if (r.status !== 0) throw new Error('Could not extract the zip')
+      extractZip(zip, out)
       const found = findFile(out, exe)
       if (!found) throw new Error(`${exe} not in the archive`)
       install(dirname(found))
