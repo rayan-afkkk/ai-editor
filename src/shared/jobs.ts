@@ -2,7 +2,7 @@ import type { AppErrorPayload } from './errors'
 
 export type StepStatus = 'pending' | 'running' | 'done' | 'error' | 'cancelled' | 'skipped'
 export type JobState = 'running' | 'done' | 'error' | 'cancelled'
-export type JobKind = 'import'
+export type JobKind = 'import' | 'analyze' | 'plan'
 
 export interface JobStep {
   id: string

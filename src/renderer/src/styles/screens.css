@@ -161,6 +161,7 @@
 .settings-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
 .key-status { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; }
 .key-status.ok { color: var(--accent); }
+.key-status.bad { color: var(--orange, #FF8A3D); }
 .key-status svg { width: 14px; height: 14px; }
 .sys-row { display: flex; align-items: center; gap: 10px; font-size: 13px; }
 .sys-row code {

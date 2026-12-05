@@ -6,6 +6,7 @@ import {
   DEFAULT_AI_OPTIONS,
   ProjectSchema,
   type Project,
+  type SpokenLanguage,
   type ProjectPatch,
   type ProjectSummary,
   type ProjectView,
@@ -54,7 +55,7 @@ export function mutateProject(id: string, fn: (p: Project) => Project): Promise<
   return withLock(id, async () => save(fn(await loadProject(id))))
 }
 
-export async function createProject(sourcePath: string, video: VideoInfo): Promise<Project> {
+export async function createProject(sourcePath: string, video: VideoInfo, language: SpokenLanguage = 'en'): Promise<Project> {
   const id = newId()
   await ensureDir(projectDir(id))
   const now = new Date().toISOString()
@@ -73,7 +74,10 @@ export async function createProject(sourcePath: string, video: VideoInfo): Promi
     style: 'bold',
     format: '9:16',
     options: { ...DEFAULT_AI_OPTIONS },
-    captionScript: 'auto'
+    captionScript: 'auto',
+    language,
+    planSource: null,
+    warnings: []
   }
   await writeJsonAtomic(projectFile(id, PROJECT_JSON), project)
   return project
@@ -87,6 +91,7 @@ export function updateProject(id: string, patch: ProjectPatch): Promise<Project>
     if (rest.style !== undefined) next.style = rest.style
     if (rest.format !== undefined) next.format = rest.format
     if (rest.captionScript !== undefined) next.captionScript = rest.captionScript
+    if (rest.language !== undefined) next.language = rest.language
     if (options) next.options = { ...p.options, ...options }
     return next
   })

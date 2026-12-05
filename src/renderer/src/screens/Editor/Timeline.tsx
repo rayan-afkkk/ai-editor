@@ -130,7 +130,8 @@ export function Timeline(): ReactNode {
                   onPointerDown={(e) => {
                     e.stopPropagation()
                     select({ kind: 'graphic', id: g.id })
-                    if (g.type !== 'progress_bar') playback.seek(g.start)
+                    // Seek a little in, past the entrance animation, so the graphic is visible.
+                    if (g.type !== 'progress_bar') playback.seek(g.start + Math.min(0.5, (g.end - g.start) / 2))
                   }}
                 >
                   {g.type === 'progress_bar' ? '' : (g.emoji ?? g.text ?? g.type)}
@@ -147,7 +148,7 @@ export function Timeline(): ReactNode {
                   onPointerDown={(e) => {
                     e.stopPropagation()
                     select({ kind: 'zoom', index: i })
-                    playback.seek(z.at)
+                    playback.seek(z.at + Math.min(0.4, z.duration / 2))
                   }}
                 >
                   {z.duration * px > 36 ? `${z.scale.toFixed(2)}×` : ''}

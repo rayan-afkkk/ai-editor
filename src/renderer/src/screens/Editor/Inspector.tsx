@@ -1,7 +1,8 @@
 import type { ReactNode } from 'react'
 import { FolderOpen, MousePointerClick, Trash } from 'lucide-react'
 import type { GraphicPosition, GraphicType } from '@shared/schemas/editplan'
-import type { CaptionScript } from '@shared/schemas/project'
+import { LANGUAGE_LABEL, type CaptionScript, type SpokenLanguage } from '@shared/schemas/project'
+import { rerun } from './actions'
 import { Field } from '../../components/ui'
 import { call } from '../../lib/ipc'
 import { formatBytes, formatDuration, formatPrecise } from '../../lib/format'
@@ -176,8 +177,32 @@ export function Inspector(): ReactNode {
       </section>
       <section>
         <div className="section-title">Captions</div>
-        <Field label="Script for non-English speech" hint="For Urdu/Hinglish: Roman (yeh bohat acha hai) or native script.">
-          <select className="select" value={project.captionScript} onChange={(e) => void updateProject({ captionScript: e.target.value as CaptionScript })}>
+        <Field label="Spoken language" hint="Changing it transcribes the video again.">
+          <select
+            className="select"
+            value={project.language}
+            onChange={(e) => {
+              const language = e.target.value as SpokenLanguage
+              void updateProject({ language }).then(() => rerun('transcribe'))
+            }}
+          >
+            {(Object.keys(LANGUAGE_LABEL) as SpokenLanguage[]).map((l) => (
+              <option key={l} value={l}>
+                {LANGUAGE_LABEL[l]}
+              </option>
+            ))}
+          </select>
+        </Field>
+        <Field label="Script for Urdu / Hindi" hint="Roman: “yeh bohat acha hai”. Changing it re-runs the AI.">
+          <select
+            className="select"
+            value={project.captionScript}
+            disabled={project.language === 'en'}
+            onChange={(e) => {
+              const captionScript = e.target.value as CaptionScript
+              void updateProject({ captionScript }).then(() => rerun('plan'))
+            }}
+          >
             <option value="auto">Auto (as transcribed)</option>
             <option value="roman">Roman Urdu / Hinglish</option>
             <option value="native">Native script (اردو / हिंदी)</option>

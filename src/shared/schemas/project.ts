@@ -29,6 +29,17 @@ export type Format = z.infer<typeof FormatSchema>
 export const CaptionScriptSchema = z.enum(['auto', 'roman', 'native'])
 export type CaptionScript = z.infer<typeof CaptionScriptSchema>
 
+/** Spoken language, chosen per project. 'ur' covers Urdu and Hinglish. */
+export const SpokenLanguageSchema = z.enum(['en', 'ur', 'hi', 'auto'])
+export type SpokenLanguage = z.infer<typeof SpokenLanguageSchema>
+
+export const LANGUAGE_LABEL: Record<SpokenLanguage, string> = {
+  en: 'English',
+  ur: 'Urdu / Hinglish',
+  hi: 'Hindi',
+  auto: 'Auto-detect'
+}
+
 export const AiOptionsSchema = z.object({
   cutSilences: z.boolean(),
   autoZoom: z.boolean(),
@@ -57,7 +68,12 @@ export const ProjectSchema = z.object({
   style: CaptionStyleSchema,
   format: FormatSchema,
   options: AiOptionsSchema,
-  captionScript: CaptionScriptSchema
+  captionScript: CaptionScriptSchema,
+  language: SpokenLanguageSchema.default('en'),
+  /** Where the current edit plan came from (null = no plan yet). */
+  planSource: z.enum(['gemini', 'ollama', 'rules']).nullable().default(null),
+  /** Non-fatal problems from the last processing run (shown in the editor). */
+  warnings: z.array(z.string()).default([])
 })
 export type Project = z.infer<typeof ProjectSchema>
 
@@ -87,7 +103,8 @@ export const ProjectPatchSchema = z
     style: CaptionStyleSchema,
     format: FormatSchema,
     options: AiOptionsSchema.partial(),
-    captionScript: CaptionScriptSchema
+    captionScript: CaptionScriptSchema,
+    language: SpokenLanguageSchema
   })
   .partial()
 export type ProjectPatch = z.infer<typeof ProjectPatchSchema>
@@ -96,7 +113,7 @@ export const DEFAULT_AI_OPTIONS: AiOptions = {
   cutSilences: true,
   autoZoom: true,
   motionGraphics: true,
-  brollEmojis: false
+  brollEmojis: true
 }
 
 export const SUPPORTED_VIDEO_EXTENSIONS = ['mp4', 'mov', 'm4v'] as const

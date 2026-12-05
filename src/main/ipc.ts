@@ -1,15 +1,23 @@
+import { existsSync } from 'node:fs'
 import { app, BrowserWindow, dialog, ipcMain, shell, type IpcMainInvokeEvent } from 'electron'
 import { z } from 'zod'
 import { AppError, toErrorPayload } from '@shared/errors'
 import type { IpcArgs, IpcChannel, IpcEnvelope, IpcReturn } from '@shared/ipc-contract'
-import { ProjectIdSchema, ProjectPatchSchema, SUPPORTED_VIDEO_EXTENSIONS } from '@shared/schemas/project'
+import { EditPlanSchema } from '@shared/schemas/editplan'
+import { ProjectIdSchema, ProjectPatchSchema, SpokenLanguageSchema, SUPPORTED_VIDEO_EXTENSIONS } from '@shared/schemas/project'
+import { WHISPER_MODEL_INFO, type WhisperModel } from '@shared/schemas/settings'
 import { SettingsPatchSchema } from '@shared/schemas/settings'
 import { resolveBinaries } from './ffmpeg/binaries'
 import { projectsDir } from './paths'
 import { deleteProject, listProjects, loadProject, toView, updateProject } from './projects'
-import { getSettingsView, setGeminiKey, updateSettings } from './settings'
+import { getSettingsView, loadSettings, setGeminiKey, updateSettings } from './settings'
+import { testProvider } from './llm'
+import { loadPlanFile, saveEditedPlan } from './plans'
+import { whisperCandidates } from './whisper/binary'
+import { modelPath } from './whisper/models'
+import { exists } from './fsutil'
 import { cancelProjectJobs, getJob, isProjectBusy } from './pipeline/jobs'
-import { importVideo, rebuildProxy } from './pipeline/import'
+import { analyzeProject, importVideo, rebuildProxy } from './pipeline/import'
 
 /** Only accept IPC from our own app pages, never from a navigated-away or embedded frame. */
 function isTrustedSender(event: IpcMainInvokeEvent): boolean {
@@ -49,10 +57,16 @@ export function registerIpc(): void {
 
   handle('projects:get', z.tuple([ProjectIdSchema]), async ([id]) => toView(await loadProject(id)))
 
-  handle('projects:import', z.tuple([z.string().min(1)]), async ([path]) => {
-    const { project, jobId } = await importVideo(path)
+  handle('projects:import', z.tuple([z.string().min(1), SpokenLanguageSchema]), async ([path, language]) => {
+    const { project, jobId } = await importVideo(path, language)
     return { project: await toView(project), jobId }
   })
+
+  handle('projects:analyze', z.tuple([ProjectIdSchema, z.enum(['transcribe', 'plan'])]), async ([id, from]) => analyzeProject(id, from))
+
+  handle('projects:getPlan', z.tuple([ProjectIdSchema]), async ([id]) => loadPlanFile(id))
+
+  handle('projects:savePlan', z.tuple([ProjectIdSchema, EditPlanSchema]), async ([id, plan]) => saveEditedPlan(id, plan))
 
   handle('projects:update', z.tuple([ProjectIdSchema, ProjectPatchSchema]), async ([id, patch]) =>
     toView(await updateProject(id, patch))
@@ -111,13 +125,27 @@ export function registerIpc(): void {
     return getSettingsView()
   })
 
+  handle('settings:testLlm', z.tuple([]), async () => {
+    try {
+      return await testProvider(await loadSettings())
+    } catch (err) {
+      if (err instanceof AppError) throw err
+      throw new AppError('LLM_FAILED', err instanceof Error ? err.message : String(err))
+    }
+  })
+
   handle('system:info', z.tuple([]), async () => {
     const b = resolveBinaries()
+    const whisper = whisperCandidates().find((c) => existsSync(c)) ?? null
+    const models: string[] = []
+    for (const m of Object.keys(WHISPER_MODEL_INFO) as WhisperModel[]) if (await exists(modelPath(m))) models.push(WHISPER_MODEL_INFO[m].label)
     return {
       platform: process.platform,
       appVersion: app.getVersion(),
       ffmpeg: { ok: b.ffmpeg !== null, path: b.ffmpeg?.path ?? null, version: b.ffmpeg?.version ?? null },
       ffprobe: { ok: b.ffprobe !== null, path: b.ffprobe?.path ?? null, version: b.ffprobe?.version ?? null },
+      whisper: { ok: whisper !== null, path: whisper },
+      models,
       projectsDir: projectsDir()
     }
   })

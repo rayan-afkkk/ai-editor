@@ -1,5 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react'
-import { ArrowLeft, CircleExclamationPoint, Download, RefreshCw, Settings, Sparkles } from 'lucide-react'
+import { ArrowLeft, Check, CircleExclamationPoint, Download, LoaderCircle, RefreshCw, Settings, Sparkles, TriangleAlert, X } from 'lucide-react'
+import { rerun } from './actions'
 import { call, errorInfo } from '../../lib/ipc'
 import { useApp } from '../../store/app'
 import { useEditor } from './editorStore'
@@ -9,6 +10,8 @@ import { PhonePreview } from './PhonePreview'
 import { Sidebar } from './Sidebar'
 import { Timeline } from './Timeline'
 
+const SOURCE_LABEL = { gemini: 'Gemini plan', ollama: 'Ollama plan', rules: 'Rules plan', user: 'Edited' } as const
+
 function isTyping(e: KeyboardEvent): boolean {
   const el = e.target as HTMLElement | null
   return !!el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT' || el.isContentEditable)
@@ -17,6 +20,9 @@ function isTyping(e: KeyboardEvent): boolean {
 export function EditorScreen(props: { projectId: string }): ReactNode {
   const { navigate, toast, toastError } = useApp()
   const project = useEditor((s) => s.project)
+  const planMeta = useEditor((s) => s.planMeta)
+  const saveState = useEditor((s) => s.saveState)
+  const [hideWarnings, setHideWarnings] = useState<string | null>(null)
   const [loadError, setLoadError] = useState<string | null>(null)
   const [name, setName] = useState('')
 
@@ -84,6 +90,10 @@ export function EditorScreen(props: { projectId: string }): ReactNode {
   }
 
   const needsProxy = project && !project.proxyUrl && project.status !== 'processing'
+  const analysisError = project && project.proxyUrl && project.error ? project.error : null
+  const warnings = planMeta?.warnings ?? []
+  const warningKey = `${planMeta?.updatedAt ?? ''}`
+  const showWarnings = warnings.length > 0 && hideWarnings !== warningKey && planMeta?.source !== 'user'
 
   return (
     <div className="editor">
@@ -107,7 +117,26 @@ export function EditorScreen(props: { projectId: string }): ReactNode {
           disabled={!project}
           spellCheck={false}
         />
-        <span className="badge">Mock plan</span>
+        {planMeta ? (
+          <span className={`badge plan-badge plan-${planMeta.source}`} title={`Plan by ${SOURCE_LABEL[planMeta.generatedBy]}`}>
+            {planMeta.source === 'user' ? `${SOURCE_LABEL[planMeta.generatedBy]} · edited` : SOURCE_LABEL[planMeta.source]}
+          </span>
+        ) : project ? (
+          <span className="badge">No edit plan</span>
+        ) : null}
+        <span className="save-state faint" aria-live="polite">
+          {saveState === 'saving' || saveState === 'unsaved' ? (
+            <>
+              <LoaderCircle className="spin" /> Saving
+            </>
+          ) : saveState === 'error' ? (
+            <span className="bad">Not saved</span>
+          ) : planMeta?.source === 'user' ? (
+            <>
+              <Check /> Saved
+            </>
+          ) : null}
+        </span>
         <div className="spacer" />
         <button
           className="btn btn-ghost btn-icon"
@@ -117,7 +146,7 @@ export function EditorScreen(props: { projectId: string }): ReactNode {
           <Settings />
         </button>
         <span className="divider" />
-        <button className="btn" onClick={() => toast({ kind: 'info', title: 'AI planning arrives in Phase 4. You’re seeing a mock plan for now.' })}>
+        <button className="btn" disabled={!project || project.status === 'processing'} onClick={() => void rerun('plan')} title="Ask the AI for a new edit plan">
           <Sparkles /> Re-run AI
         </button>
         <button className="btn btn-primary" onClick={() => toast({ kind: 'info', title: 'Export arrives in Phase 7.' })}>
@@ -128,7 +157,7 @@ export function EditorScreen(props: { projectId: string }): ReactNode {
       <Sidebar />
 
       <div style={{ gridArea: 'stage', position: 'relative', display: 'flex', minWidth: 0, minHeight: 0 }}>
-        {project && (needsProxy || project.sourceMissing) ? (
+        {project && (needsProxy || project.sourceMissing || analysisError || showWarnings) ? (
           <div style={{ position: 'absolute', top: 14, left: 18, right: 18, zIndex: 5, display: 'flex', flexDirection: 'column', gap: 8 }}>
             {needsProxy ? (
               <div className="banner warn">
@@ -139,6 +168,29 @@ export function EditorScreen(props: { projectId: string }): ReactNode {
                     <RefreshCw /> Rebuild preview
                   </button>
                 ) : null}
+              </div>
+            ) : null}
+            {analysisError ? (
+              <div className="banner error">
+                <CircleExclamationPoint />
+                <span className="grow">{analysisError}</span>
+                <button className="btn btn-sm" onClick={() => void rerun(planMeta ? 'plan' : 'transcribe', { confirm: false })}>
+                  <RefreshCw /> Try again
+                </button>
+              </div>
+            ) : null}
+            {showWarnings && !analysisError ? (
+              <div className="banner warn">
+                <TriangleAlert />
+                <span className="grow">{warnings.join(' ')}</span>
+                {warnings.some((w) => /key|Settings|Ollama|Gemini/.test(w)) ? (
+                  <button className="btn btn-sm" onClick={() => navigate({ name: 'settings', back: { name: 'editor', projectId: props.projectId } })}>
+                    <Settings /> Settings
+                  </button>
+                ) : null}
+                <button className="btn btn-ghost btn-icon btn-sm" title="Dismiss" onClick={() => setHideWarnings(warningKey)}>
+                  <X />
+                </button>
               </div>
             ) : null}
             {project.sourceMissing ? (

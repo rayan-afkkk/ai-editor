@@ -1,6 +1,8 @@
 import type { AppErrorPayload } from './errors'
 import type { JobSnapshot } from './jobs'
-import type { ProjectPatch, ProjectSummary, ProjectView } from './schemas/project'
+import type { EditPlan } from './schemas/editplan'
+import type { PlanFile } from './schemas/planfile'
+import type { ProjectPatch, ProjectSummary, ProjectView, SpokenLanguage } from './schemas/project'
 import type { SettingsPatch, SettingsView } from './schemas/settings'
 
 /**
@@ -10,7 +12,11 @@ import type { SettingsPatch, SettingsView } from './schemas/settings'
 export interface IpcChannels {
   'projects:list': { args: []; result: ProjectSummary[] }
   'projects:get': { args: [id: string]; result: ProjectView }
-  'projects:import': { args: [filePath: string]; result: { project: ProjectView; jobId: string } }
+  'projects:import': { args: [filePath: string, language: SpokenLanguage]; result: { project: ProjectView; jobId: string } }
+  /** Re-transcribe ('transcribe', e.g. after a language change) or re-run the AI plan ('plan'). */
+  'projects:analyze': { args: [id: string, from: 'transcribe' | 'plan']; result: { jobId: string } }
+  'projects:getPlan': { args: [id: string]; result: PlanFile | null }
+  'projects:savePlan': { args: [id: string, plan: EditPlan]; result: PlanFile }
   'projects:update': { args: [id: string, patch: ProjectPatch]; result: ProjectView }
   'projects:delete': { args: [id: string]; result: void }
   'projects:rebuildProxy': { args: [id: string]; result: { jobId: string } }
@@ -22,6 +28,8 @@ export interface IpcChannels {
   'settings:get': { args: []; result: SettingsView }
   'settings:update': { args: [patch: SettingsPatch]; result: SettingsView }
   'settings:setGeminiKey': { args: [key: string | null]; result: SettingsView }
+  /** Sends a tiny request to the chosen AI provider; resolves with a success message. */
+  'settings:testLlm': { args: []; result: string }
   'system:info': { args: []; result: SystemInfo }
 }
 
@@ -45,6 +53,9 @@ export interface SystemInfo {
   appVersion: string
   ffmpeg: { ok: boolean; path: string | null; version: string | null }
   ffprobe: { ok: boolean; path: string | null; version: string | null }
+  whisper: { ok: boolean; path: string | null }
+  /** Whisper models already downloaded. */
+  models: string[]
   projectsDir: string
 }
 

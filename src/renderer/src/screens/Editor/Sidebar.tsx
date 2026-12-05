@@ -22,6 +22,7 @@ const TOGGLES: { key: keyof AiOptions; label: string; icon: ReactNode }[] = [
 
 export function Sidebar(): ReactNode {
   const project = useEditor((s) => s.project)
+  const planMeta = useEditor((s) => s.planMeta)
   const updateProject = useEditor((s) => s.updateProject)
   const pv = usePlan()
   if (!project || !pv) return <aside className="ed-side" />
@@ -98,7 +99,11 @@ export function Sidebar(): ReactNode {
             <div className="k">graphics</div>
           </div>
         </div>
-        <div className="mock-note">Mock plan for now. Real AI planning arrives in Phase 4.</div>
+        <div className="mock-note">
+          {!planMeta
+            ? 'No edit plan yet: the video plays uncut.'
+            : `${planMeta.generatedBy === 'rules' ? 'Made with the built-in rules' : `Planned by ${planMeta.generatedBy === 'gemini' ? 'Gemini' : 'Ollama'}`}${planMeta.source === 'user' ? ', then edited by you' : ''}. Toggles above hide parts without losing them.`}
+        </div>
       </section>
     </aside>
   )

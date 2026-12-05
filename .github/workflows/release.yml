@@ -59,14 +59,38 @@ jobs:
       - name: Install
         run: npm ci
 
+      - name: Fetch whisper.cpp (speech-to-text engine)
+        run: npm run fetch:whisper
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+
+      - name: Check whisper-cli runs
+        shell: bash
+        run: ./vendor/whisper/win32-x64/whisper-cli.exe --help | head -5
+
+      # A small model so the test suite runs a real transcription on Windows.
+      - name: Download test speech model
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/models"
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/models/ggml-tiny.en-q5_1.bin" \
+            https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-tiny.en-q5_1.bin
+
       - name: Typecheck
         run: npm run typecheck
 
       - name: Test
         run: npm test
+        env:
+          REELCUT_TEST_WHISPER_MODEL: ${{ runner.temp }}/models/ggml-tiny.en-q5_1.bin
+          REELCUT_REQUIRE_WHISPER_TEST: '1'
 
       - name: Build installer
         run: npm run dist:win
+
+      - name: Check whisper is bundled
+        shell: bash
+        run: ls release/*/win-unpacked/resources/whisper/whisper-cli.exe
 
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type DragEvent, type ReactNode } from 'react'
 import { Film, FolderOpen, Settings, Trash, Upload } from 'lucide-react'
-import type { ProjectSummary } from '@shared/schemas/project'
+import type { ProjectSummary, SpokenLanguage } from '@shared/schemas/project'
+import { LanguageModal } from '../../components/LanguageModal'
 import { SUPPORTED_VIDEO_EXTENSIONS } from '@shared/schemas/project'
 import { Logo } from '../../components/ui'
 import { call } from '../../lib/ipc'
@@ -15,17 +16,29 @@ export function HomeScreen(): ReactNode {
   const { projects, projectsLoaded, refreshProjects, navigate, toastError, jobs } = useApp()
   const [dragging, setDragging] = useState(false)
   const [busy, setBusy] = useState(false)
+  const [pending, setPending] = useState<string | null>(null)
+  const [defaultLang, setDefaultLang] = useState<SpokenLanguage>('en')
   const dragDepth = useRef(0)
+
+  useEffect(() => {
+    void call('settings:get')
+      .then((s) => setDefaultLang(s.defaultLanguage))
+      .catch(() => undefined)
+  }, [])
 
   useEffect(() => {
     void refreshProjects()
   }, [refreshProjects])
 
-  const startImport = useCallback(
-    async (path: string) => {
+  /** Asks for the spoken language first; the import starts from the modal. */
+  const startImport = useCallback(async (path: string) => setPending(path), [])
+
+  const confirmImport = useCallback(
+    async (path: string, language: SpokenLanguage) => {
+      setPending(null)
       setBusy(true)
       try {
-        const { project, jobId } = await call('projects:import', path)
+        const { project, jobId } = await call('projects:import', path, language)
         navigate({ name: 'processing', projectId: project.id, jobId })
       } catch (err) {
         toastError(err)
@@ -97,6 +110,14 @@ export function HomeScreen(): ReactNode {
       }}
       onDrop={onDrop}
     >
+      {pending ? (
+        <LanguageModal
+          fileName={pending.split(/[\\/]/).pop() ?? pending}
+          initial={defaultLang}
+          onCancel={() => setPending(null)}
+          onConfirm={(l) => void confirmImport(pending, l)}
+        />
+      ) : null}
       <header className="app-header drag titlebar-pad titlebar-pad-left">
         <Logo />
         <div className="spacer" />

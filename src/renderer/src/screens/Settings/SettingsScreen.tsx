@@ -1,16 +1,20 @@
 import { useEffect, useState, type ReactNode } from 'react'
-import { ArrowLeft, CircleCheck, CircleX, Cloud, Cpu, Download, FolderOpen, HardDrive, KeyRound, Mic, Sparkles } from 'lucide-react'
+import { ArrowLeft, CircleCheck, CircleX, Cloud, Cpu, Download, FolderOpen, HardDrive, KeyRound, LoaderCircle, Mic, Sparkles, Zap } from 'lucide-react'
 import type { SystemInfo } from '@shared/ipc-contract'
+import { LANGUAGE_LABEL, type SpokenLanguage } from '@shared/schemas/project'
 import {
+  EnglishModelSchema,
   EXPORT_QUALITY_INFO,
+  MultiModelSchema,
   WHISPER_MODEL_INFO,
+  type EnglishModel,
   type ExportQuality,
+  type MultiModel,
   type SettingsPatch,
-  type SettingsView,
-  type WhisperModel
+  type SettingsView
 } from '@shared/schemas/settings'
 import { Field, Logo, Segmented } from '../../components/ui'
-import { call } from '../../lib/ipc'
+import { call, errorInfo } from '../../lib/ipc'
 import { useApp, type Screen } from '../../store/app'
 
 export function SettingsScreen(props: { back: Exclude<Screen, { name: 'settings' }> }): ReactNode {
@@ -51,6 +55,17 @@ export function SettingsScreen(props: { back: Exclude<Screen, { name: 'settings'
       toast({ kind: 'info', title: key ? '✓ API key saved securely' : 'API key removed' })
     } catch (err) {
       toastError(err)
+    }
+  }
+
+  const [testing, setTesting] = useState<{ state: 'idle' | 'running' | 'ok' | 'error'; message: string }>({ state: 'idle', message: '' })
+  const testConnection = async (): Promise<void> => {
+    setTesting({ state: 'running', message: 'Testing…' })
+    try {
+      setTesting({ state: 'ok', message: await call('settings:testLlm') })
+    } catch (err) {
+      const info = errorInfo(err)
+      setTesting({ state: 'error', message: info.title })
     }
   }
 
@@ -159,25 +174,59 @@ export function SettingsScreen(props: { back: Exclude<Screen, { name: 'settings'
                   </Field>
                 </div>
               )}
+              <div className="input-row" style={{ alignItems: 'center' }}>
+                <button
+                  className="btn"
+                  disabled={testing.state === 'running' || (s.llmProvider === 'gemini' && !s.hasGeminiKey)}
+                  onClick={() => void testConnection()}
+                >
+                  {testing.state === 'running' ? <LoaderCircle className="spin" /> : <Zap />} Test connection
+                </button>
+                {testing.state !== 'idle' && testing.state !== 'running' ? (
+                  <span className={`key-status ${testing.state === 'ok' ? 'ok' : 'bad'}`}>
+                    {testing.state === 'ok' ? <CircleCheck /> : <CircleX />}
+                    {testing.message}
+                  </span>
+                ) : null}
+              </div>
+              <div className="faint" style={{ fontSize: 12 }}>
+                Without a working provider, reelcut still edits your video with built-in rules (cuts, captions, zooms, emojis).
+              </div>
             </section>
 
             <section className="panel settings-section">
               <h2>
                 <Mic /> Transcription
               </h2>
-              <Field label="Whisper model" hint={`${WHISPER_MODEL_INFO[s.whisperModel].note} Downloaded once (~${WHISPER_MODEL_INFO[s.whisperModel].sizeMb} MB) on first use.`}>
-                <select
-                  className="select"
-                  value={s.whisperModel}
-                  onChange={(e) => void save({ whisperModel: e.target.value as WhisperModel })}
-                >
-                  {(Object.keys(WHISPER_MODEL_INFO) as WhisperModel[]).map((m) => (
-                    <option key={m} value={m}>
-                      {WHISPER_MODEL_INFO[m].label} · {WHISPER_MODEL_INFO[m].sizeMb} MB
+              <Field label="Default language" hint="You can still pick the language for each video when you import it.">
+                <select className="select" value={s.defaultLanguage} onChange={(e) => void save({ defaultLanguage: e.target.value as SpokenLanguage })}>
+                  {(Object.keys(LANGUAGE_LABEL) as SpokenLanguage[]).map((l) => (
+                    <option key={l} value={l}>
+                      {LANGUAGE_LABEL[l]}
                     </option>
                   ))}
                 </select>
               </Field>
+              <div className="settings-grid">
+                <Field label="English model" hint={`${WHISPER_MODEL_INFO[s.whisperModelEnglish].note} Downloaded once on first use.`}>
+                  <select className="select" value={s.whisperModelEnglish} onChange={(e) => void save({ whisperModelEnglish: e.target.value as EnglishModel })}>
+                    {EnglishModelSchema.options.map((m) => (
+                      <option key={m} value={m}>
+                        {WHISPER_MODEL_INFO[m].label} · {WHISPER_MODEL_INFO[m].sizeMb} MB
+                      </option>
+                    ))}
+                  </select>
+                </Field>
+                <Field label="Urdu / Hindi / other model" hint={`${WHISPER_MODEL_INFO[s.whisperModelMulti].note} Downloaded once on first use.`}>
+                  <select className="select" value={s.whisperModelMulti} onChange={(e) => void save({ whisperModelMulti: e.target.value as MultiModel })}>
+                    {MultiModelSchema.options.map((m) => (
+                      <option key={m} value={m}>
+                        {WHISPER_MODEL_INFO[m].label} · {WHISPER_MODEL_INFO[m].sizeMb} MB
+                      </option>
+                    ))}
+                  </select>
+                </Field>
+              </div>
             </section>
 
             <section className="panel settings-section">
@@ -217,6 +266,8 @@ export function SettingsScreen(props: { back: Exclude<Screen, { name: 'settings'
                 <>
                   <SysRow ok={sys.ffmpeg.ok} label="FFmpeg" value={sys.ffmpeg.version ?? 'not found'} />
                   <SysRow ok={sys.ffprobe.ok} label="FFprobe" value={sys.ffprobe.version ?? 'not found'} />
+                  <SysRow ok={sys.whisper.ok} label="Whisper" value={sys.whisper.path ?? 'not found: reinstall reelcut'} />
+                  <SysRow ok={sys.models.length > 0} label="Speech models" value={sys.models.length ? sys.models.join(', ') : 'none yet (downloaded on first import)'} />
                   <SysRow ok label="Projects folder" value={sys.projectsDir} />
                   <div className="faint" style={{ fontSize: 12 }}>
                     reelcut {sys.appVersion} · {sys.platform}

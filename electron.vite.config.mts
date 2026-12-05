@@ -21,7 +21,7 @@ function cspPlugin(): Plugin {
         dev ? "script-src 'self' 'unsafe-inline'" : "script-src 'self'",
         "style-src 'self' 'unsafe-inline'",
         "img-src 'self' data: blob: reelcut-media:",
-        "media-src 'self' blob: reelcut-media:",
+        "media-src 'self' blob: data: reelcut-media:",
         "font-src 'self' data:",
         dev ? "connect-src 'self' ws: http://localhost:*" : "connect-src 'self' reelcut-media:",
         "object-src 'none'",

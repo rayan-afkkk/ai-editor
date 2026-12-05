@@ -6,5 +6,5 @@
     "types": ["vite/client"],
     "tsBuildInfoFile": "./node_modules/.tmp/tsconfig.web.tsbuildinfo"
   },
-  "include": ["src/renderer/src/**/*", "src/renderer/src/**/*.d.ts", "src/shared/**/*", "src/preload/*.d.ts"]
+  "include": ["src/renderer/src/**/*", "src/renderer/src/**/*.d.ts", "src/remotion/**/*", "src/shared/**/*", "src/preload/*.d.ts"]
 }

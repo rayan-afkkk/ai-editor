@@ -1,12 +1,18 @@
 import { spawn } from 'node:child_process'
-import { AppError } from '@shared/errors'
+import { AppError, type AppErrorCode } from '@shared/errors'
 
 export interface RunOptions {
   signal?: AbortSignal
   /** Called with each complete stdout line. */
   onStdoutLine?: (line: string) => void
+  /** Called with each complete stderr line (ffmpeg filters and whisper log here). */
+  onStderrLine?: (line: string) => void
   /** Max bytes of stdout to keep in the result (default 16 MB). */
   maxStdout?: number
+  /** Error code for a non-zero exit (default FFMPEG_FAILED). */
+  failCode?: AppErrorCode
+  /** Human name for error messages (default FFmpeg). */
+  label?: string
 }
 
 export interface RunResult {
@@ -32,6 +38,7 @@ export function runBinary(bin: string, args: string[], opts: RunOptions = {}): P
     let stdout = ''
     let stderr = ''
     let lineBuf = ''
+    let errBuf = ''
     let aborted = false
 
     const onAbort = (): void => {
@@ -55,21 +62,31 @@ export function runBinary(bin: string, args: string[], opts: RunOptions = {}): P
     child.stderr.setEncoding('utf8')
     child.stderr.on('data', (chunk: string) => {
       stderr = (stderr + chunk).slice(-STDERR_TAIL)
+      if (opts.onStderrLine) {
+        errBuf += chunk
+        let nl: number
+        while ((nl = errBuf.search(/\r?\n|\r/)) >= 0) {
+          const line = errBuf.slice(0, nl).trimEnd()
+          errBuf = errBuf.slice(nl + 1).replace(/^\n/, '')
+          if (line) opts.onStderrLine(line)
+        }
+      }
     })
 
     child.on('error', (err) => {
       opts.signal?.removeEventListener('abort', onAbort)
-      reject(new AppError('FFMPEG_MISSING', `Could not start ${bin}: ${err.message}`))
+      reject(new AppError(opts.failCode === 'WHISPER_FAILED' ? 'WHISPER_MISSING' : 'FFMPEG_MISSING', `Could not start ${bin}: ${err.message}`))
     })
     child.on('close', (code) => {
       opts.signal?.removeEventListener('abort', onAbort)
+      if (opts.onStderrLine && errBuf.trim()) opts.onStderrLine(errBuf.trimEnd())
       if (aborted) {
         reject(new AppError('CANCELLED', 'Cancelled'))
       } else if (code === 0) {
         resolve({ stdout, stderr })
       } else {
         const tail = stderr.trim().split('\n').slice(-6).join('\n')
-        reject(new AppError('FFMPEG_FAILED', `FFmpeg exited with code ${code}`, tail))
+        reject(new AppError(opts.failCode ?? 'FFMPEG_FAILED', `${opts.label ?? 'FFmpeg'} exited with code ${code}`, tail))
       }
     })
   })

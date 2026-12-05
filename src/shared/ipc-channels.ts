@@ -5,6 +5,9 @@ export const IPC_CHANNELS = [
   'projects:list',
   'projects:get',
   'projects:import',
+  'projects:analyze',
+  'projects:getPlan',
+  'projects:savePlan',
   'projects:update',
   'projects:delete',
   'projects:rebuildProxy',
@@ -16,6 +19,7 @@ export const IPC_CHANNELS = [
   'settings:get',
   'settings:update',
   'settings:setGeminiKey',
+  'settings:testLlm',
   'system:info'
 ] as const satisfies readonly IpcChannel[]
 

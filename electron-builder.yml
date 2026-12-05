@@ -19,6 +19,12 @@ asarUnpack:
   - node_modules/ffmpeg-static/**
   - node_modules/ffprobe-static/**
 
+# whisper-cli (+ DLLs) from `npm run fetch:whisper`.
+extraResources:
+  - from: vendor/whisper/${platform}-${arch}
+    to: whisper
+    filter: ['**/*']
+
 win:
   target:
     - target: nsis

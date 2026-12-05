@@ -1,9 +1,11 @@
 import { useMemo } from 'react'
 import { create } from 'zustand'
 import type { EditPlan, Graphic, Zoom } from '@shared/schemas/editplan'
-import type { AiOptions, ProjectPatch, ProjectView } from '@shared/schemas/project'
-import { mockEditPlan } from '@shared/mock/mockPlan'
-import { buildTimeMap, type TimeMap } from '@shared/timemap'
+import type { ProjectPatch, ProjectView } from '@shared/schemas/project'
+import type { PlanFile } from '@shared/schemas/planfile'
+import { applyOptions, emptyPlan } from '@shared/plan/options'
+import { buildTimeMap, sourceToOutputClamped, type TimeMap } from '@shared/timemap'
+import { REEL_FPS } from '../../../../remotion/ReelComposition'
 import { call } from '../../lib/ipc'
 import { useApp } from '../../store/app'
 
@@ -13,36 +15,36 @@ export type Selection =
   | { kind: 'segment'; index: number }
   | null
 
-/**
- * Phase 1: the plan is mock data generated from the video's duration. The
- * sidebar's AI toggles filter it so their effect is visible. Later phases load
- * editplan.json instead.
- */
-export function applyOptions(plan: EditPlan, o: AiOptions, duration: number): EditPlan {
-  return {
-    ...plan,
-    keep: o.cutSilences ? plan.keep : [{ start: 0, end: duration }],
-    zooms: o.autoZoom ? plan.zooms : [],
-    graphics: plan.graphics.filter((g) => {
-      if (g.type === 'emoji_pop') return o.brollEmojis && o.motionGraphics
-      if (g.type === 'progress_bar' || g.type === 'cta') return true
-      return o.motionGraphics
-    })
-  }
-}
+export { applyOptions }
+
+export type PlanMeta = Pick<PlanFile, 'source' | 'generatedBy' | 'warnings' | 'updatedAt'>
+
+type SaveState = 'saved' | 'saving' | 'unsaved' | 'error'
 
 interface EditorState {
   project: ProjectView | null
+  /** The full stored plan (editplan.json); the AI toggles filter it for display. */
   basePlan: EditPlan | null
-  /** Source seconds. */
+  /** null = this project has no edit plan yet. */
+  planMeta: PlanMeta | null
+  saveState: SaveState
+  /** Source seconds (drives the timeline playhead). */
   currentTime: number
+  /** Output frame shown in the preview. */
+  outFrame: number
   playing: boolean
   selection: Selection
   load: (id: string) => Promise<void>
+  /** Reloads editplan.json and the project after a re-run. */
+  reloadPlan: () => Promise<void>
   reset: () => void
+  /** Replaces the plan and saves it (debounced). */
+  commitPlan: (plan: EditPlan) => void
+  flushSave: () => Promise<void>
   setProject: (p: ProjectView) => void
   updateProject: (patch: ProjectPatch) => Promise<void>
   setTime: (t: number) => void
+  setOutFrame: (f: number) => void
   setPlaying: (p: boolean) => void
   select: (s: Selection) => void
   updateGraphic: (id: string, patch: Partial<Omit<Graphic, 'id'>>) => void
@@ -51,25 +53,85 @@ interface EditorState {
   deleteZoom: (index: number) => void
 }
 
+const SAVE_DELAY_MS = 600
+let saveTimer: ReturnType<typeof setTimeout> | null = null
+let saveChain: Promise<void> = Promise.resolve()
+
 export const useEditor = create<EditorState>((set, get) => ({
   project: null,
   basePlan: null,
+  planMeta: null,
+  saveState: 'saved',
   currentTime: 0,
+  outFrame: 0,
   playing: false,
   selection: null,
 
   load: async (id) => {
-    const project = await call('projects:get', id)
+    await get().flushSave()
+    const [project, file] = await Promise.all([call('projects:get', id), call('projects:getPlan', id)])
     set({
       project,
-      basePlan: mockEditPlan(project.video.durationSec, project.style),
+      basePlan: file ? { ...file.plan, captions: { ...file.plan.captions, style: project.style } } : emptyPlan(project.video.durationSec, project.style),
+      planMeta: file ? { source: file.source, generatedBy: file.generatedBy, warnings: file.warnings, updatedAt: file.updatedAt } : null,
+      saveState: 'saved',
       currentTime: 0,
       playing: false,
       selection: null
     })
   },
 
-  reset: () => set({ project: null, basePlan: null, currentTime: 0, playing: false, selection: null }),
+  reloadPlan: async () => {
+    const id = get().project?.id
+    if (!id) return
+    const [project, file] = await Promise.all([call('projects:get', id), call('projects:getPlan', id)])
+    if (get().project?.id !== id) return
+    set({
+      project,
+      ...(file
+        ? {
+            basePlan: { ...file.plan, captions: { ...file.plan.captions, style: project.style } },
+            planMeta: { source: file.source, generatedBy: file.generatedBy, warnings: file.warnings, updatedAt: file.updatedAt }
+          }
+        : {}),
+      saveState: 'saved',
+      selection: null
+    })
+  },
+
+  reset: () => {
+    void get().flushSave()
+    set({ project: null, basePlan: null, planMeta: null, saveState: 'saved', currentTime: 0, outFrame: 0, playing: false, selection: null })
+  },
+
+  commitPlan: (plan) => {
+    set({ basePlan: plan, saveState: 'unsaved' })
+    if (saveTimer) clearTimeout(saveTimer)
+    saveTimer = setTimeout(() => void get().flushSave(), SAVE_DELAY_MS)
+  },
+
+  flushSave: async () => {
+    if (saveTimer) {
+      clearTimeout(saveTimer)
+      saveTimer = null
+    }
+    const { project, basePlan, saveState } = get()
+    if (!project || !basePlan || saveState !== 'unsaved') return saveChain
+    const id = project.id
+    set({ saveState: 'saving' })
+    saveChain = saveChain.then(async () => {
+      try {
+        const file = await call('projects:savePlan', id, basePlan)
+        if (get().project?.id === id && get().basePlan === basePlan) {
+          set({ saveState: 'saved', planMeta: { source: file.source, generatedBy: file.generatedBy, warnings: file.warnings, updatedAt: file.updatedAt } })
+        }
+      } catch (err) {
+        if (get().project?.id === id) set({ saveState: 'error' })
+        useApp.getState().toastError(err)
+      }
+    })
+    return saveChain
+  },
 
   setProject: (project) => set({ project }),
 
@@ -83,12 +145,14 @@ export const useEditor = create<EditorState>((set, get) => ({
       ...(patch.style !== undefined ? { style: patch.style } : {}),
       ...(patch.format !== undefined ? { format: patch.format } : {}),
       ...(patch.captionScript !== undefined ? { captionScript: patch.captionScript } : {}),
+      ...(patch.language !== undefined ? { language: patch.language } : {}),
       options: { ...prev.options, ...patch.options }
     }
     set({ project: optimistic })
     if (patch.style !== undefined) {
       const bp = get().basePlan
-      if (bp) set({ basePlan: { ...bp, captions: { ...bp.captions, style: patch.style } } })
+      if (bp && get().planMeta) get().commitPlan({ ...bp, captions: { ...bp.captions, style: patch.style } })
+      else if (bp) set({ basePlan: { ...bp, captions: { ...bp.captions, style: patch.style } } })
     }
     try {
       set({ project: await call('projects:update', prev.id, patch) })
@@ -99,41 +163,42 @@ export const useEditor = create<EditorState>((set, get) => ({
   },
 
   setTime: (currentTime) => set({ currentTime }),
+  setOutFrame: (outFrame) => set({ outFrame }),
   setPlaying: (playing) => set({ playing }),
   select: (selection) => set({ selection }),
 
   updateGraphic: (id, patch) => {
     const bp = get().basePlan
     if (!bp) return
-    set({
-      basePlan: {
-        ...bp,
-        graphics: bp.graphics.map((g) => {
-          if (g.id !== id) return g
-          const next = { ...g, ...patch }
-          if (next.end <= next.start) next.end = next.start + 0.1
-          return next
-        })
-      }
+    get().commitPlan({
+      ...bp,
+      graphics: bp.graphics.map((g) => {
+        if (g.id !== id) return g
+        const next = { ...g, ...patch }
+        if (next.end <= next.start) next.end = next.start + 0.1
+        return next
+      })
     })
   },
 
   deleteGraphic: (id) => {
     const bp = get().basePlan
     if (!bp) return
-    set({ basePlan: { ...bp, graphics: bp.graphics.filter((g) => g.id !== id) }, selection: null })
+    set({ selection: null })
+    get().commitPlan({ ...bp, graphics: bp.graphics.filter((g) => g.id !== id) })
   },
 
   updateZoom: (index, patch) => {
     const bp = get().basePlan
     if (!bp) return
-    set({ basePlan: { ...bp, zooms: bp.zooms.map((z, i) => (i === index ? { ...z, ...patch } : z)) } })
+    get().commitPlan({ ...bp, zooms: bp.zooms.map((z, i) => (i === index ? { ...z, ...patch } : z)) })
   },
 
   deleteZoom: (index) => {
     const bp = get().basePlan
     if (!bp) return
-    set({ basePlan: { ...bp, zooms: bp.zooms.filter((_, i) => i !== index) }, selection: null })
+    set({ selection: null })
+    get().commitPlan({ ...bp, zooms: bp.zooms.filter((_, i) => i !== index) })
   }
 }))
 
@@ -155,27 +220,43 @@ export function usePlan(): PlanView | null {
   }, [project, basePlan])
 }
 
-// ---- playback controller (the <video> element lives in PhonePreview) ----
+// ---- playback controller (the Remotion Player lives in PhonePreview) ----
 
-let video: HTMLVideoElement | null = null
+interface PlayerLike {
+  play(): void
+  pause(): void
+  toggle(): void
+  seekTo(frame: number): void
+  isPlaying(): boolean
+}
+
+let player: PlayerLike | null = null
+let getMap: () => TimeMap | null = () => null
 
 export const playback = {
-  attach(el: HTMLVideoElement | null): void {
-    video = el
+  attach(p: PlayerLike | null, mapGetter: () => TimeMap | null): void {
+    player = p
+    getMap = mapGetter
   },
+  /** Seek to a SOURCE time; cut moments snap forward to the next kept clip. */
   seek(t: number): void {
     const s = useEditor.getState()
     const max = s.project?.video.durationSec ?? 0
     const clamped = Math.max(0, Math.min(max, t))
-    if (video) video.currentTime = clamped
+    const map = getMap()
     s.setTime(clamped)
+    if (player && map) {
+      const frame = Math.round(sourceToOutputClamped(map, clamped) * REEL_FPS)
+      player.seekTo(Math.min(frame, Math.max(0, Math.round(map.outputDuration * REEL_FPS) - 1)))
+    }
+  },
+  seekOutput(frame: number): void {
+    player?.seekTo(frame)
   },
   toggle(): void {
-    if (!video) return
-    if (video.paused) void video.play().catch(() => undefined)
-    else video.pause()
+    player?.toggle()
   },
   pause(): void {
-    video?.pause()
+    player?.pause()
   }
 }

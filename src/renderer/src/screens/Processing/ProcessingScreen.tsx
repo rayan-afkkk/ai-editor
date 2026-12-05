@@ -7,12 +7,13 @@ import { call } from '../../lib/ipc'
 import { useApp } from '../../store/app'
 
 /** Steps that later phases add to the pipeline, shown so the flow is visible now. */
-const LATER_STEPS = [
-  { id: 'transcribe', label: 'Transcribing', phase: 2 },
-  { id: 'silence', label: 'Finding cuts', phase: 3 },
-  { id: 'plan', label: 'AI planning', phase: 4 },
-  { id: 'reframe', label: 'Reframing', phase: 5 }
-]
+const LATER_STEPS = [{ id: 'reframe', label: 'Face tracking & reframing', phase: 5 }]
+
+const TITLES = {
+  import: 'Preparing your video',
+  analyze: 'Transcribing again',
+  plan: 'Re-running the AI'
+} as const
 
 function StepIcon({ status }: { status: StepStatus | 'later' }): ReactNode {
   switch (status) {
@@ -94,12 +95,12 @@ export function ProcessingScreen(props: { projectId: string; jobId: string }): R
       </header>
       <div className="screen-body">
         <div className="processing">
-          <h1>{running ? 'Preparing your video' : job.state === 'error' ? 'Something went wrong' : 'Done'}</h1>
+          <h1>{running ? TITLES[job?.kind ?? 'import'] : job.state === 'error' ? 'Something went wrong' : job.state === 'cancelled' ? 'Cancelled' : 'Done'}</h1>
           <div className="sub">{project?.name ?? ' '}</div>
 
           <div className="panel steps">
             {job ? job.steps.map((s) => <StepRow key={s.id} step={s} />) : <StepRow step={{ id: 'x', label: 'Starting…', status: 'running', progress: null }} />}
-            {LATER_STEPS.map((s) => (
+            {(job?.kind ?? 'import') === 'import' && LATER_STEPS.map((s) => (
               <div key={s.id} className="step later">
                 <span className="step-icon">
                   <StepIcon status="later" />

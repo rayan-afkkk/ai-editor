@@ -341,3 +341,10 @@
 .ov.pos-center { top: 42%; bottom: auto; }
 .ov.pos-bottom { top: auto; bottom: 30%; }
 .ov-progress.pos-top, .ov-progress.pos-center, .ov-progress.pos-bottom { top: 0; bottom: auto; }
+
+.plan-badge.plan-gemini, .plan-badge.plan-ollama { background: var(--accent-dim); color: var(--accent); }
+.plan-badge.plan-rules { background: var(--orange-dim); color: var(--orange); }
+.plan-badge.plan-user { background: var(--violet-dim); color: var(--violet); }
+.save-state { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; min-width: 70px; }
+.save-state svg { width: 13px; height: 13px; }
+.save-state .bad { color: var(--danger); }
