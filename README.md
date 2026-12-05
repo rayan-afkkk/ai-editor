@@ -69,7 +69,7 @@ The installer is unsigned, so Windows SmartScreen will warn on first launch ("Mo
 
 ### Automatic release builds
 
-`.github/workflows/release.yml` builds the Windows installer on GitHub's Windows machines and attaches it to the release whenever you publish a GitHub Release (or push a `v*` tag). Bump `version` in `package.json` first, then on GitHub go to **Releases → Draft a new release**, create a tag like `v0.2.0`, and publish. The `.exe` appears in its Assets about 10 minutes later.
+`.github/workflows/release.yml` publishes a new GitHub Release with the Windows installer whenever the `version` in `package.json` on the default branch has no release yet. To ship a new version, bump `version`, update `.github/release-notes.md` and push. GitHub builds the `.exe` on a Windows machine (typecheck and tests run first), and it shows up under **Releases** about 10 minutes later.
 
 ## Where your data lives
 
