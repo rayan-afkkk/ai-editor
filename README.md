@@ -2,6 +2,12 @@
 
 A desktop AI reel editor. Import a talking-head or vlog video and reelcut turns it into a vertical reel (9:16) with jump cuts, animated captions, zooms and motion graphics, then exports an MP4. Everything runs locally on your PC (Windows first, macOS later).
 
+## ⬇️ Download
+
+**Windows:** [**Download the latest installer (.exe)**](https://github.com/rayan-afkkk/ai-editor/releases/latest). Get `reelcut-x.y.z-setup.exe` from the release's Assets and run it.
+
+The installer isn't code-signed yet, so Windows SmartScreen will warn you. Click **More info**, then **Run anyway**.
+
 > **Status: Phase 1 of 7.** The app shell, import (ffprobe + preview proxy), project storage and settings are real. The edit plan in the editor is **mock data** until the transcription and AI phases land.
 
 | Phase | What | Status |
@@ -60,6 +66,15 @@ npm run dist:dir     # unpacked app folder, quick packaging test on any OS
 ```
 
 The installer is unsigned, so Windows SmartScreen will warn on first launch ("More info" → "Run anyway"). Code signing can be added later.
+
+### Automatic release builds
+
+`.github/workflows/release.yml` builds the Windows installer on GitHub's Windows machines and attaches it to a GitHub Release whenever a version tag is pushed:
+
+```bash
+npm version patch   # bumps package.json and creates a tag, e.g. v0.1.1
+git push --follow-tags
+```
 
 ## Where your data lives
 
