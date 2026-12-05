@@ -1,9 +1,11 @@
 name: Release
 
 # Builds the Windows installer on a real Windows machine and attaches it to a
-# GitHub Release. Runs when a version tag (v0.1.0, v0.2.0, ...) is pushed, or
-# manually from the Actions tab.
+# GitHub Release. Runs when a release is published (or a v* tag is pushed);
+# can also be run by hand from the Actions tab (artifact only).
 on:
+  release:
+    types: [published]
   push:
     tags: ['v*']
   workflow_dispatch:
@@ -48,4 +50,3 @@ jobs:
         with:
           files: release/*/reelcut-*-setup.exe
           fail_on_unmatched_files: true
-          body_path: .github/release-notes.md
