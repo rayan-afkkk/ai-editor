@@ -1,0 +1,52 @@
+appId: app.reelcut
+productName: reelcut
+copyright: Copyright © 2026 reelcut
+directories:
+  buildResources: resources
+  output: release/${version}
+
+files:
+  - out/**
+  - package.json
+  - '!**/*.map'
+  - '!**/{README.md,CHANGELOG.md,*.d.ts}'
+  # ffmpeg-static only downloads the binary for the machine that ran `npm install`.
+  # ffprobe-static ships every platform; drop the ones we don't need (~240 MB).
+  - '!node_modules/ffprobe-static/bin/*/ia32/**'
+
+# Executables can't run from inside the asar archive.
+asarUnpack:
+  - node_modules/ffmpeg-static/**
+  - node_modules/ffprobe-static/**
+
+win:
+  target:
+    - target: nsis
+      arch: [x64]
+  files:
+    - '!node_modules/ffprobe-static/bin/{darwin,linux}/**'
+  artifactName: ${productName}-${version}-setup.${ext}
+
+nsis:
+  oneClick: false
+  perMachine: false
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: true
+  shortcutName: reelcut
+
+mac:
+  target:
+    - target: dmg
+  category: public.app-category.video
+  files:
+    - '!node_modules/ffprobe-static/bin/{win32,linux}/**'
+  artifactName: ${productName}-${version}-${arch}.${ext}
+
+linux:
+  target: [AppImage]
+  category: AudioVideo
+  files:
+    - '!node_modules/ffprobe-static/bin/{win32,darwin}/**'
+  artifactName: ${productName}-${version}.${ext}
+
+npmRebuild: false
